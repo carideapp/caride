@@ -48,26 +48,52 @@ struct RideActivityAttributes: ActivityAttributes {
       }
     }
 
-    if let controller = window?.rootViewController as? FlutterViewController {
-      let channel = FlutterMethodChannel(
-        name: "com.caride.app/live_activity",
-        binaryMessenger: controller.binaryMessenger
-      )
-      channel.setMethodCallHandler { [weak self] call, result in
-        self?.handleLiveActivityCall(call: call, result: result)
-      }
-
-      let alertsChannel = FlutterMethodChannel(
-        name: "com.caride.app/ride_alerts",
-        binaryMessenger: controller.binaryMessenger
-      )
-      alertsChannel.setMethodCallHandler { [weak self] call, result in
-        self?.handleRideAlertsCall(call: call, result: result)
-      }
-      rideAlertsChannel = alertsChannel
-    }
+    configureChannelsIfNeeded()
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  override func applicationDidBecomeActive(_ application: UIApplication) {
+    super.applicationDidBecomeActive(application)
+    configureChannelsIfNeeded()
+  }
+
+  private func resolveFlutterViewController() -> FlutterViewController? {
+    if let controller = window?.rootViewController as? FlutterViewController {
+      return controller
+    }
+    for scene in UIApplication.shared.connectedScenes {
+      guard let windowScene = scene as? UIWindowScene else { continue }
+      for sceneWindow in windowScene.windows {
+        if let controller = sceneWindow.rootViewController as? FlutterViewController {
+          return controller
+        }
+      }
+    }
+    return nil
+  }
+
+  private func configureChannelsIfNeeded() {
+    guard rideAlertsChannel == nil, let controller = resolveFlutterViewController() else {
+      return
+    }
+
+    let channel = FlutterMethodChannel(
+      name: "com.caride.app/live_activity",
+      binaryMessenger: controller.binaryMessenger
+    )
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handleLiveActivityCall(call: call, result: result)
+    }
+
+    let alertsChannel = FlutterMethodChannel(
+      name: "com.caride.app/ride_alerts",
+      binaryMessenger: controller.binaryMessenger
+    )
+    alertsChannel.setMethodCallHandler { [weak self] call, result in
+      self?.handleRideAlertsCall(call: call, result: result)
+    }
+    rideAlertsChannel = alertsChannel
   }
 
   private func handleLiveActivityCall(call: FlutterMethodCall, result: @escaping FlutterResult) {

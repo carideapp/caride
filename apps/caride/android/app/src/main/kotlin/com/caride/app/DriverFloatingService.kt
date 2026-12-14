@@ -20,6 +20,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -214,21 +217,41 @@ class DriverFloatingService : Service() {
         val cardBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(16).toFloat()
-            setColor(Color.parseColor("#111827"))
-            setStroke(dp(1), Color.parseColor("#16A34A"))
+            setColor(Color.parseColor("#0F172A"))
+            setStroke(dp(2), Color.parseColor("#16A34A"))
         }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             visibility = View.GONE
             setOnClickListener { openAppToRequests(activeRideId) }
         }
 
+        val headerBadgeBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(8).toFloat()
+            setColor(Color.parseColor("#14532D"))
+        }
+        val headerBadge = TextView(this).apply {
+            text = "● INCOMING RIDE REQUEST"
+            background = headerBadgeBg
+            setTextColor(Color.parseColor("#86EFAC"))
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }
+        val headerBadgeParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomMargin = dp(6)
+        }
+
         val titleView = TextView(this).apply {
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 15f
             setTypeface(null, Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -236,31 +259,31 @@ class DriverFloatingService : Service() {
 
         val routeView = TextView(this).apply {
             setTextColor(Color.parseColor("#E5E7EB"))
-            textSize = 12f
+            textSize = 12.5f
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             visibility = View.GONE
         }
         val routeParams = LinearLayout.LayoutParams(
-            dp(220),
+            dp(248),
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = dp(2)
+            topMargin = dp(4)
         }
 
         val metaView = TextView(this).apply {
             setTextColor(Color.parseColor("#86EFAC"))
-            textSize = 11f
+            textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             visibility = View.GONE
         }
         val metaParams = LinearLayout.LayoutParams(
-            dp(220),
+            dp(248),
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = dp(3)
+            topMargin = dp(4)
         }
 
         val actionsRow = LinearLayout(this).apply {
@@ -268,10 +291,10 @@ class DriverFloatingService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val actionsParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = dp(8)
+            topMargin = dp(10)
         }
 
         val openBtnBg = GradientDrawable().apply {
@@ -283,37 +306,46 @@ class DriverFloatingService : Service() {
             text = "Open & Bid"
             background = openBtnBg
             setTextColor(Color.WHITE)
-            textSize = 12f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             setOnClickListener { openAppToRequests(activeRideId) }
         }
+        val openParams = LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            1.2f
+        )
 
         val dismissBtnBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(10).toFloat()
-            setColor(Color.parseColor("#1F2937"))
-            setStroke(dp(1), Color.parseColor("#374151"))
+            setColor(Color.parseColor("#3F1D24"))
+            setStroke(dp(1), Color.parseColor("#DC2626"))
         }
         val dismissBtn = TextView(this).apply {
-            text = "Dismiss"
+            text = "Decline"
             background = dismissBtnBg
-            setTextColor(Color.parseColor("#D1D5DB"))
-            textSize = 12f
+            setTextColor(Color.parseColor("#FCA5A5"))
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             setOnClickListener { dismissCurrentOffer() }
         }
         val dismissParams = LinearLayout.LayoutParams(
+            0,
             LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
+            0.9f
         ).apply {
             marginStart = dp(8)
         }
 
-        actionsRow.addView(openBtn)
+        actionsRow.addView(openBtn, openParams)
         actionsRow.addView(dismissBtn, dismissParams)
 
+        card.addView(headerBadge, headerBadgeParams)
         card.addView(titleView)
         card.addView(routeView, routeParams)
         card.addView(metaView, metaParams)
@@ -512,10 +544,48 @@ class DriverFloatingService : Service() {
             }
         }
 
+        startVibration()
         ringtoneHandler.postDelayed(stopAlertRunnable, durationMs.coerceIn(5_000L, 60_000L))
     }
 
+    private fun getSystemVibrator(): Vibrator? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun startVibration() {
+        val vibrator = getSystemVibrator() ?: return
+        if (!vibrator.hasVibrator()) return
+        val pattern = longArrayOf(0L, 600L, 350L, 600L, 600L)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(pattern, 0)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopVibration() {
+        try {
+            getSystemVibrator()?.cancel()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun stopRingtone() {
+        stopVibration()
         ringtoneHandler.removeCallbacks(stopAlertRunnable)
         try {
             mediaPlayer?.let { mp ->

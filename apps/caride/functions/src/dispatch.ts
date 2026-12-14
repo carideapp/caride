@@ -29,7 +29,7 @@ export const DEFAULT_DISPATCH_SETTINGS: DispatchSettings = {
   maxDriversPerTier: [15, 15, 20],
   rideExpirySeconds: 180,
   alertTtlSeconds: 45,
-  maxHeartbeatAgeMinutes: 15,
+  maxHeartbeatAgeMinutes: 60,
 };
 
 export interface EligibleDriverCandidate {
@@ -691,6 +691,10 @@ export const onRideCreatedDispatchDrivers = onDocumentCreated(
     await dispatchBatch.commit();
     await sendMessagesInChunks(messagesToSend);
 
+    const iosPushCount = messagesToSend.filter((m) => m.target.platform === "ios").length;
+    const androidPushCount = messagesToSend.length - iosPushCount;
+    const noTokenDriverCount = tokenLists.filter((t) => t.targets.length === 0).length;
+
     logger.info("Dispatched ride alerts to eligible nearby drivers", {
       rideId,
       eligibleCount: eligible.length,
@@ -698,6 +702,9 @@ export const onRideCreatedDispatchDrivers = onDocumentCreated(
       tierIndex: selection.tierIndex,
       appliedRadiusKm: selection.appliedRadiusKm,
       pushCount: messagesToSend.length,
+      iosPushCount,
+      androidPushCount,
+      noTokenDriverCount,
     });
   }
 );
@@ -880,8 +887,12 @@ export const expireStaleRideRequests = onSchedule(
       }
     }
 
-    // Mark stale online presence documents offline (>20m without heartbeat)
-    const stalePresenceCutoff = admin.firestore.Timestamp.fromMillis(nowMs - 20 * 60_000);
+    // Mark stale online presence documents offline (>90m without heartbeat, or 1.5x configured window)
+    const { settings } = await loadDispatchConfig();
+    const staleOfflineMinutes = Math.max(90, Math.round(settings.maxHeartbeatAgeMinutes * 1.5));
+    const stalePresenceCutoff = admin.firestore.Timestamp.fromMillis(
+      nowMs - staleOfflineMinutes * 60_000
+    );
     const stalePresenceSnap = await db
       .collection("driverPresence")
       .where("availabilityState", "==", "online")

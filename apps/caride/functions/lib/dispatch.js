@@ -59,7 +59,7 @@ exports.DEFAULT_DISPATCH_SETTINGS = {
     maxDriversPerTier: [15, 15, 20],
     rideExpirySeconds: 180,
     alertTtlSeconds: 45,
-    maxHeartbeatAgeMinutes: 15,
+    maxHeartbeatAgeMinutes: 60,
 };
 function getDb() {
     return admin.firestore();
@@ -575,6 +575,9 @@ exports.onRideCreatedDispatchDrivers = (0, firestore_1.onDocumentCreated)({ docu
     }
     await dispatchBatch.commit();
     await sendMessagesInChunks(messagesToSend);
+    const iosPushCount = messagesToSend.filter((m) => m.target.platform === "ios").length;
+    const androidPushCount = messagesToSend.length - iosPushCount;
+    const noTokenDriverCount = tokenLists.filter((t) => t.targets.length === 0).length;
     logger.info("Dispatched ride alerts to eligible nearby drivers", {
         rideId,
         eligibleCount: eligible.length,
@@ -582,6 +585,9 @@ exports.onRideCreatedDispatchDrivers = (0, firestore_1.onDocumentCreated)({ docu
         tierIndex: selection.tierIndex,
         appliedRadiusKm: selection.appliedRadiusKm,
         pushCount: messagesToSend.length,
+        iosPushCount,
+        androidPushCount,
+        noTokenDriverCount,
     });
 });
 exports.onRideUnavailableCancelAlerts = (0, firestore_1.onDocumentUpdated)({ document: "rides/{rideId}", region: REGION_PRIMARY, maxInstances: 10 }, async (event) => {
@@ -745,8 +751,10 @@ exports.expireStaleRideRequests = (0, scheduler_1.onSchedule)({ schedule: "every
             logger.warn("Failed expiring stale ride", { rideId, e: String(e) });
         }
     }
-    // Mark stale online presence documents offline (>20m without heartbeat)
-    const stalePresenceCutoff = admin.firestore.Timestamp.fromMillis(nowMs - 20 * 60_000);
+    // Mark stale online presence documents offline (>90m without heartbeat, or 1.5x configured window)
+    const { settings } = await loadDispatchConfig();
+    const staleOfflineMinutes = Math.max(90, Math.round(settings.maxHeartbeatAgeMinutes * 1.5));
+    const stalePresenceCutoff = admin.firestore.Timestamp.fromMillis(nowMs - staleOfflineMinutes * 60_000);
     const stalePresenceSnap = await db
         .collection("driverPresence")
         .where("availabilityState", "==", "online")

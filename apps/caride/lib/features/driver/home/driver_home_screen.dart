@@ -8,6 +8,7 @@ import 'package:navigation/navigation.dart';
 import 'package:caride/core/utils/disk_cache_manager.dart';
 import 'package:caride/core/driver/auth/driver_auth_controller.dart';
 import 'package:caride/core/driver/services/driver_floating_overlay_service.dart';
+import 'package:caride/core/notifications/app_notification_service.dart';
 import 'package:caride/core/driver/models/ride_model.dart';
 import 'package:caride/core/driver/utils/maps_launcher.dart';
 import 'package:caride/features/driver/auth/data/driver_profile_repository.dart';
@@ -43,6 +44,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   StreamSubscription? _profileSubscription;
   StreamSubscription? _driverSettingsSub;
   bool _promptedCompleteProfile = false;
+  bool _promptedAlertReadiness = false;
   double _walletBalance = 0.0;
   double _maxNegativeBalance = 3000.0;
 
@@ -401,6 +403,81 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
           }
           return null;
         });
+  }
+
+  Future<void> _checkDriverAlertReadinessAfterGoingOnline() async {
+    if (_promptedAlertReadiness || !mounted) return;
+
+    if (Platform.isAndroid) {
+      final batteryIgnored = await AppNotificationService.instance
+          .isBatteryOptimizationIgnored();
+      if (!batteryIgnored && mounted) {
+        _promptedAlertReadiness = true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 7),
+            content: const Text(
+              'Set CaRide battery to "Unrestricted" so ride alerts ring reliably when minimized or closed.',
+            ),
+            action: SnackBarAction(
+              label: 'Fix Now',
+              onPressed: () {
+                unawaited(AppNotificationService.instance.openBatterySettings());
+              },
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (Platform.isIOS) {
+      final readiness = await AppNotificationService.instance
+          .getIosNotificationReadiness();
+      final locPerm = await Geolocator.checkPermission();
+
+      final issues = <String>[];
+      if (readiness['authorizationStatus'] != 'authorized') {
+        issues.add('• Notifications: Allow Notifications');
+      }
+      if (readiness['soundSetting'] == 'disabled') {
+        issues.add('• Notification Sounds: Turn ON');
+      }
+      if (readiness['timeSensitiveSetting'] == 'disabled') {
+        issues.add('• Time-Sensitive Notifications: Turn ON');
+      }
+      if (locPerm != LocationPermission.always) {
+        issues.add(
+          '• Location: Set to "Always" so you stay reachable when the app is minimized',
+        );
+      }
+
+      if (issues.isNotEmpty && mounted) {
+        _promptedAlertReadiness = true;
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Never Miss a Ride Alert'),
+            content: Text(
+              'To receive loud incoming ride alerts when CaRide is minimized or closed, please enable these in iPhone Settings:\n\n${issues.join('\n')}',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Later'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(Geolocator.openAppSettings());
+                },
+                child: const Text('Open Settings'),
+              ),
+            ],
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -1016,12 +1093,22 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                         _presenceController.isOnline) {
                                       await overlayService.start();
                                     }
+                                    if (_presenceController.isOnline) {
+                                      unawaited(
+                                        _checkDriverAlertReadinessAfterGoingOnline(),
+                                      );
+                                    }
                                   } else {
                                     await _presenceController.setOnline(value);
                                     if (!value && Platform.isAndroid) {
                                       await DriverFloatingOverlayService
                                           .instance
                                           .stop();
+                                    }
+                                    if (value && _presenceController.isOnline) {
+                                      unawaited(
+                                        _checkDriverAlertReadinessAfterGoingOnline(),
+                                      );
                                     }
                                   }
                                 },

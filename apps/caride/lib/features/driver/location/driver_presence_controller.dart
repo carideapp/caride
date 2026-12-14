@@ -10,6 +10,7 @@ import 'package:caride/core/driver/models/driver_profile.dart';
 import 'package:caride/core/driver/models/driver_presence.dart';
 import 'package:caride/core/driver/models/ride_model.dart';
 import 'package:caride/core/config/app_config_repository.dart';
+import 'package:caride/core/notifications/app_notification_service.dart';
 import '../auth/data/driver_profile_repository.dart';
 import '../location/data/driver_presence_repository.dart';
 import '../location/data/location_repository.dart';
@@ -215,6 +216,9 @@ class DriverPresenceController extends ChangeNotifier {
           currentRideId: _assignedRide?.id,
         );
         await _publishPresence(force: true).timeout(const Duration(seconds: 5));
+        unawaited(
+          AppNotificationService.instance.syncTokenForCurrentUser(force: true),
+        );
         debugPrint('setOnline successfully set to online');
       } else {
         _requestedOnline = false;

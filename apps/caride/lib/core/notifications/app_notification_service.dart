@@ -181,6 +181,20 @@ class AppNotificationService {
     final uid = _auth.currentUser?.uid;
     if (uid == null) return;
     try {
+      // On iOS, FirebaseMessaging.getToken() throws [apns-token-not-set] if
+      // called before APNs registration completes. Wait briefly with backoff.
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        String? apnsToken = await _messaging.getAPNSToken();
+        for (int attempt = 0; attempt < 6 && (apnsToken == null || apnsToken.isEmpty); attempt++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          apnsToken = await _messaging.getAPNSToken();
+        }
+        if (apnsToken == null || apnsToken.isEmpty) {
+          debugPrint('[AppNotifications] APNs token still unavailable; deferring FCM sync');
+          return;
+        }
+      }
+
       final token = await _messaging.getToken();
       if (token == null || token.isEmpty) return;
       if (!force && token == _lastSyncedToken && uid == _lastSyncedUid) return;
@@ -512,6 +526,14 @@ class AppNotificationService {
 
     await _updateTokenIfDocExists('customers', uid, token);
     await _updateTokenIfDocExists('drivers', uid, token);
+    await _updateTokenIfDocExists(
+      'driverPresence',
+      uid,
+      token,
+      extraFields: {
+        'platform': deviceMeta['platform'],
+      },
+    );
 
     final fleetId = _currentFleetId;
     if (fleetId != null && fleetId.isNotEmpty) {
@@ -522,8 +544,9 @@ class AppNotificationService {
   Future<void> _updateTokenIfDocExists(
     String collection,
     String docId,
-    String token,
-  ) async {
+    String token, {
+    Map<String, dynamic>? extraFields,
+  }) async {
     try {
       final ref = _firestore.collection(collection).doc(docId);
       final snap = await ref.get();
@@ -531,6 +554,7 @@ class AppNotificationService {
       await ref.update({
         'fcmToken': token,
         'fcmTokenUpdatedAt': FieldValue.serverTimestamp(),
+        ...?extraFields,
       });
     } catch (_) {}
   }
